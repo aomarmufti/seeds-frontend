@@ -67,33 +67,27 @@ export function readLegAngles(landmarks, aspect = 1) {
 
   let best = null;
   for (const s of sides) {
-    const points = [s.shoulder, s.hip, s.knee, s.ankle].map((i) => landmarks[i]);
-    if (points.some((p) => !p)) continue;
+    const raw = [s.shoulder, s.hip, s.knee, s.ankle].map((i) => landmarks[i]);
+    if (raw.some((p) => !p)) continue;
     const visibility = Math.min(
-      ...points.map((p) => (typeof p.visibility === 'number' ? p.visibility : 1))
+      ...raw.map((p) => (typeof p.visibility === 'number' ? p.visibility : 1))
     );
     if (visibility < MIN_VISIBILITY) continue;
-    if (!best || visibility > best.visibility) best = { ...s, visibility };
+
+    const [shoulder, hip, knee, ankle] = raw.map((p) => scaleX(p, aspect));
+    const candidate = {
+      side: s.side,
+      visibility,
+      kneeAngle: jointAngle(hip, knee, ankle),
+      raiseAngle: 180 - jointAngle(shoulder, hip, knee),
+      indices: { shoulder: s.shoulder, hip: s.hip, knee: s.knee, ankle: s.ankle },
+    };
+    // One leg does the work, so track whichever is lifted furthest — picking by
+    // visibility alone would lock onto the standing leg and never move.
+    if (!best || candidate.raiseAngle > best.raiseAngle) best = candidate;
   }
-  if (!best) return null;
 
-  const shoulder = scaleX(landmarks[best.shoulder], aspect);
-  const hip = scaleX(landmarks[best.hip], aspect);
-  const knee = scaleX(landmarks[best.knee], aspect);
-  const ankle = scaleX(landmarks[best.ankle], aspect);
-
-  return {
-    side: best.side,
-    visibility: best.visibility,
-    kneeAngle: jointAngle(hip, knee, ankle),
-    raiseAngle: 180 - jointAngle(shoulder, hip, knee),
-    indices: {
-      shoulder: best.shoulder,
-      hip: best.hip,
-      knee: best.knee,
-      ankle: best.ankle,
-    },
-  };
+  return best;
 }
 
 export function kneeStraightScore(kneeAngle) {

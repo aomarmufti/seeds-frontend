@@ -126,10 +126,10 @@ export function drawReferenceFigure(ctx, box, phase) {
   };
 
   ctx.save();
-  ctx.fillStyle = 'rgba(8,14,28,0.68)';
-  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+  ctx.fillStyle = COLORS.panel;
+  ctx.strokeStyle = COLORS.panelLine;
   ctx.lineWidth = 1;
-  const r = Math.min(w, h) * 0.12;
+  const r = Math.min(w, h) * 0.18;
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + w, y, x + w, y + h, r);
@@ -140,10 +140,10 @@ export function drawReferenceFigure(ctx, box, phase) {
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = 'rgba(255,255,255,0.7)';
-  ctx.font = `600 ${Math.round(h * 0.11)}px system-ui, sans-serif`;
+  ctx.fillStyle = COLORS.panelInk;
+  ctx.font = `600 ${Math.round(h * 0.1)}px ui-sans-serif, system-ui, sans-serif`;
   ctx.textBaseline = 'top';
-  ctx.fillText('TARGET', x + w * 0.08, y + h * 0.08);
+  ctx.fillText('TARGET', x + w * 0.09, y + h * 0.1);
 
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
