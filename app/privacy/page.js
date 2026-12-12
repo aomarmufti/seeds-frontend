@@ -12,7 +12,7 @@ export const metadata = {
 
 export default function PrivacyPage() {
   return (
-    <ContentPage title="Privacy Policy" subtitle="Last updated: July 2026">
+    <ContentPage title="Privacy Policy" subtitle="Last updated: December 2026">
       <div className="content-disclaimer">
         ⚠️ <strong>Draft for review.</strong> This policy should be reviewed by a data protection
         professional before launch, especially given that we process children&apos;s data. Register
@@ -40,6 +40,10 @@ export default function PrivacyPage() {
         <li>To process payments.</li>
         <li>To communicate with you about lessons, progress, and your account.</li>
         <li>To improve our services and for safeguarding purposes.</li>
+        <li>
+          To answer questions our tutors and staff ask in the portal&apos;s assistant, &ldquo;Ask
+          Seeds&rdquo; (see section 5a).
+        </li>
       </ul>
       <p>Our lawful bases are performance of a contract, legitimate interests, and consent where required.</p>
 
@@ -54,8 +58,36 @@ export default function PrivacyPage() {
       <p>
         We share data only with the tutor delivering your lessons and with trusted service
         providers who help us operate: Stripe (payments), Supabase (secure database hosting),
-        Resend (email delivery), and Google Meet (video lessons). We never sell your data. Some
-        providers may process data outside the UK under appropriate safeguards.
+        Vercel (website hosting), Resend (email delivery), Cal.com (lesson scheduling), Google
+        (signing in with a Google account, if you choose to, and Google Meet video lessons) and
+        Anthropic (the Ask Seeds assistant, see 5a). We never sell your data. Some providers
+        process data outside the UK, including in the United States; where they do, the
+        transfer is covered by appropriate safeguards such as the UK International Data Transfer
+        Addendum.
+      </p>
+
+      <h2>5a. The Ask Seeds assistant</h2>
+      <p>
+        Our tutors and staff can ask the portal&apos;s assistant questions about their own work,
+        such as &ldquo;which lessons have I got next week?&rdquo;, and ask it to draft lesson
+        bookings, which they must confirm before anything is booked. Families don&apos;t use the
+        assistant themselves, but a family&apos;s lesson and payment details can be part of what
+        it is asked about.
+      </p>
+      <p>
+        To answer, the assistant looks up the records the person asking is already allowed to
+        see, and sends the relevant parts, together with the question, to Anthropic, the company
+        that provides the AI model. That can include student and parent names, lesson dates,
+        subjects, fees and payment status, and, for our staff only, parent email addresses. It
+        does not include card details, phone numbers, tutor notes, homework or progress records.
+      </p>
+      <p>
+        Anthropic processes this data on our behalf as a processor, under a data processing
+        agreement, in the United States. Under its commercial terms it does not use the data to
+        train its models, and it keeps it only for a limited period before deleting it. The
+        assistant does not make decisions about you: a person reads every answer, and any booking
+        it drafts is only made if a tutor or staff member confirms it. Our lawful basis is our
+        legitimate interest in running lessons and the business efficiently.
       </p>
 
       <h2>6. How long we keep it</h2>
