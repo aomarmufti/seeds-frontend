@@ -34,7 +34,7 @@ who you are.
 | Page | What it's for |
 |---|---|
 | **My lessons** | Your home page. Your next lesson is at the top, with **Join the lesson**, which takes you straight into the video call. Below it: everything coming up, and every lesson already taught. |
-| **Calendar** | Every lesson, month by month. Press **Book lesson** to pick a new time from your tutor's real availability. |
+| **Calendar** | Every lesson, month by month. Press **Book lesson**, choose the subject, and pick a time from that tutor's real availability. A subject appears there once we've confirmed its tutor. |
 | **Progress** | Your tutor's notes after lessons, homework, and grades tracked against your targets. |
 | **Payments** | What you've been charged, and which lesson each charge was for. Choose to be billed **weekly** or **monthly**, and manage your saved card. |
 | **Profile** | Your contact details, your child's school year and target grades, and the subjects they're studying. |
@@ -58,7 +58,7 @@ your tutor has kept that time for you.
 
 | Page | What it's for |
 |---|---|
-| **Schedule** | The month at a glance, upcoming lessons with join links, and anything still waiting on an answer from you. **+ Add lesson** books a lesson yourself, and can repeat it weekly. |
+| **Schedule** | The month at a glance, upcoming lessons with join links, and anything still waiting on an answer from you. **+ Add lesson** books a lesson yourself: choose the student and subject, pick a time, and repeat it weekly if you like. A family appears there once the Seeds team has activated their enrolment with you. |
 | **My students** | Every family assigned to you, including any you haven't taught yet. |
 | **Earnings** | What you've earned so far, what's been paid out, and what's still to come. |
 | **Profile** | Your public details, and your **payout setup**. |
@@ -112,6 +112,7 @@ page it came from.
 | **Leads** | Every enquiry from the website. |
 | **Bookings** | Every lesson on the platform. Filter by *Awaiting outcome*, *Upcoming* or *Unpaid*. |
 | **Students** | The family roster: who they are, their tutor, and how many lessons they've had. |
+| **Enrolments** | Who studies what, with whom, at what rate. **Needs a tutor** lists families' subject requests; choose a tutor, check the rate and press **Activate**. **+ New enrolment** sets one up for any family. Nobody can book a lesson until an enrolment is active. |
 | **Tutors & payouts** | Each tutor's earnings, payout cycle (weekly or monthly) and whether their Stripe account is connected. |
 
 **Approving sign-ups.** New accounts can't see anything until you press
@@ -127,8 +128,8 @@ page it came from.
 ### Before you send this to a new client
 
 1. Their account is approved, and their tutor is assigned.
-2. Their enrolment (subject, level, tutor, rate) is set up, so lessons can
-   be booked against it.
+2. Their enrolment (subject, level, tutor, rate) is set up and **Active** on
+   the Enrolments page, so lessons can be booked against it.
 3. Their tutor has finished **Set up payouts** on their Profile.
 4. Then send the families video (or the tutors video), with a link to this
    guide.
