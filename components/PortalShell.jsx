@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase, currentSession, currentProfile } from '@/lib/supabase';
 import { Seedling, NAV_ICON } from '@/components/icons';
+import AskSeeds from '@/components/assistant/AskSeeds';
 
 /**
  * The shell every portal page renders inside: top bar, sidebar, auth gate.
@@ -118,6 +119,10 @@ export default function PortalShell({ portal, nav, children }) {
       </nav>
 
       <main className="main">{children}</main>
+
+      {/* The assistant answers from the caller's own data. Families don't
+          have it yet (Shortcut: "Assistant for families"). */}
+      {portal === 'tutor' || portal === 'admin' ? <AskSeeds portal={portal} /> : null}
     </div>
   );
 }
