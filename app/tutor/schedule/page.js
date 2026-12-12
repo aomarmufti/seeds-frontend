@@ -250,7 +250,6 @@ export default function SchedulePage() {
       <AddLessonModal
         open={addOpen}
         onClose={() => setAddOpen(false)}
-        bookings={calBookings}
         onAdded={() => { setSelected(null); setRefreshKey((k) => k + 1); }}
       />
     </>

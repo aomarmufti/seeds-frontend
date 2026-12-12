@@ -141,3 +141,61 @@ test.describe('Admin portal', () => {
     expect(page.url()).toContain('/admin/today');
   });
 });
+
+// Enrolments: the arrangement every lesson is booked into. Until admin
+// creates and activates one, neither the family nor the tutor can book.
+test.describe('Admin enrolments', () => {
+  const ACCOUNTS = [
+    { id: 'acct-1', role: 'student', email: 'fam@example.com', fullName: 'Amira Khan', studentName: 'Amira Khan', studentId: null },
+    { id: 'acct-2', role: 'tutor', email: 'sul@example.com', fullName: 'Suleiman', tutorName: 'Suleiman', tutorId: 'tut-1', subjects: 'History, Arabic' },
+  ];
+  const REQUEST = {
+    id: 'enr-9', status: 'pending', subject: 'Arabic', level: 'GCSE', rate_pence: 4000, tutor_id: null,
+    tutors: null, students: { student_name: 'Yusuf Ali', parent_email: 'yusuf@example.com' },
+    created_at: new Date().toISOString(),
+  };
+
+  async function openEnrolments(page, { enrolments = [REQUEST], writes = [] } = {}) {
+    await stubBackend(page, {
+      'resource=accounts': ACCOUNTS,
+      'resource=pending-profiles': [],
+      '/api/leads': [],
+      'api/enrolments': (request) => {
+        if (request.method() === 'GET') return enrolments;
+        writes.push({ method: request.method(), body: request.postDataJSON() });
+        return { id: 'enr-new' };
+      },
+    });
+    await signIn(page, { role: 'admin', fullName: 'Azeem Omar-Mufti', next: '/admin/enrolments' });
+    await expectPortalReady(page, 'Enrolments');
+  }
+
+  test('a family request waits in the queue until it has a tutor', async ({ page }) => {
+    const writes = [];
+    await openEnrolments(page, { writes });
+    await expect(page.getByText('Needs a tutor (1)')).toBeVisible();
+    const activate = page.getByRole('button', { name: 'Activate' });
+    await expect(activate).toBeDisabled();
+
+    await page.getByLabel('Tutor for Yusuf Ali Arabic').selectOption({ label: 'Suleiman' });
+    await expect.poll(() => writes.length).toBe(1);
+    expect(writes[0]).toEqual({ method: 'PATCH', body: { id: 'enr-9', tutor_id: 'tut-1' } });
+  });
+
+  test('admin can enrol a family that has never booked', async ({ page }) => {
+    const writes = [];
+    await openEnrolments(page, { enrolments: [], writes });
+    await page.getByRole('button', { name: '+ New enrolment' }).click();
+    await page.getByLabel('Family').selectOption({ label: 'Amira Khan (fam@example.com)' });
+    await page.getByLabel('Subject').fill('Mathematics');
+    await page.getByLabel('Level').selectOption('A-Level');
+    await page.getByLabel('Tutor', { exact: true }).selectOption({ label: 'Suleiman — History, Arabic' });
+    await page.getByRole('button', { name: 'Create enrolment' }).click();
+    await expect(page.getByText(/Amira Khan enrolled for Mathematics \(A-Level\) — they can book lessons now/)).toBeVisible();
+    // No student record yet, so the account goes up and the server makes one.
+    expect(writes[0]).toEqual({
+      method: 'POST',
+      body: { account_id: 'acct-1', subject: 'Mathematics', level: 'A-Level', tutor_id: 'tut-1', rate_pence: 4500, status: 'active' },
+    });
+  });
+});

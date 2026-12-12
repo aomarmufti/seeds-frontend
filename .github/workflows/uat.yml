@@ -1,0 +1,39 @@
+name: UAT (real sign-in)
+
+# Signs in to a real deployment as a family, a tutor and an admin
+# (tests-uat/README.md). Run by hand: before telling a client they can log
+# in, and after anything touching auth is deployed. Read-only.
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: 'Site to test (defaults to the UAT_BASE_URL secret)'
+        required: false
+
+jobs:
+  uat:
+    runs-on: ubuntu-latest
+    env:
+      UAT_BASE_URL: ${{ inputs.base_url || secrets.UAT_BASE_URL }}
+      UAT_BACKEND_URL: ${{ secrets.UAT_BACKEND_URL }}
+      UAT_FAMILY_EMAIL: ${{ secrets.UAT_FAMILY_EMAIL }}
+      UAT_FAMILY_PASSWORD: ${{ secrets.UAT_FAMILY_PASSWORD }}
+      UAT_TUTOR_EMAIL: ${{ secrets.UAT_TUTOR_EMAIL }}
+      UAT_TUTOR_PASSWORD: ${{ secrets.UAT_TUTOR_PASSWORD }}
+      UAT_ADMIN_EMAIL: ${{ secrets.UAT_ADMIN_EMAIL }}
+      UAT_ADMIN_PASSWORD: ${{ secrets.UAT_ADMIN_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:uat
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-uat
+          path: playwright-report-uat/
+          retention-days: 7

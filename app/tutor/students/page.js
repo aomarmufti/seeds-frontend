@@ -25,8 +25,11 @@ export default function TutorStudentsPage() {
     const students = await api('/api/analytics?resource=students');
     const list = Array.isArray(students) ? students : [];
 
+    // The backend already limits this to my families; the filter stays so a
+    // frontend deployed ahead of that change still shows only mine.
     const mine = list.filter((s) => {
       if (s.assigned_tutor && s.assigned_tutor === me) return true;
+      if ((s.tutor_names || []).includes(me)) return true;
       return (s.bookings || []).some((b) => b.tutor_name === me);
     });
 

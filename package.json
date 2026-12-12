@@ -6,7 +6,8 @@
     "build": "next build",
     "start": "next start",
     "test:e2e": "playwright test",
-    "test:e2e:report": "playwright show-report"
+    "test:e2e:report": "playwright show-report",
+    "test:uat": "playwright test -c playwright.uat.config.js"
   },
   "devDependencies": {
     "@playwright/test": "^1.48.0"

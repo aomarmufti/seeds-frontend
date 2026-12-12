@@ -217,5 +217,5 @@ export const NAV_ICON = {
   home: Home, lessons: Lessons, calendar: Calendar, progress: Progress,
   homework: Homework, payments: Payments, students: Students, leads: Leads,
   schedule: Calendar, earnings: Earnings, resources: Resources,
-  tutors: Tutors, bookings: Lessons, analytics: Analytics, settings: Settings,
+  tutors: Tutors, bookings: Lessons, enrolments: Doc, analytics: Analytics, settings: Settings,
 };

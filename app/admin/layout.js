@@ -10,6 +10,7 @@ const NAV = [
   ] },
   { label: 'People', items: [
     { key: 'students', label: 'Students', href: '/admin/students' },
+    { key: 'enrolments', label: 'Enrolments', href: '/admin/enrolments' },
     { key: 'tutors', label: 'Tutors & payouts', href: '/admin/tutors' },
   ] },
 ];
