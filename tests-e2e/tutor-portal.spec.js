@@ -90,31 +90,49 @@ test.describe('Tutor portal', () => {
     await expect(page.getByRole('button', { name: /request payout/i })).toHaveCount(0);
   });
 
-  // SCRUM-XX43. The backend rejects a tutor-created lesson that names the
-  // student only ("studentId required"), and the roster students made
-  // bookable by XX33 are precisely the ones with no booking to take an id
-  // from — so the id has to survive the roster mapping.
-  test('adding a lesson for a newly assigned student sends their id', async ({ page }) => {
-    let posted = null;
+  // A lesson is booked into an enrolment, and the backend has required its
+  // id since enrolments arrived. This modal used to send a student and a
+  // free-text subject, so every lesson a tutor added failed.
+  const ENROLMENTS = [
+    {
+      id: 'enr-1', status: 'active', subject: 'History', level: 'GCSE', rate_pence: 4200,
+      tutor_id: 'tut-1', tutors: { name: 'Suleiman' }, students: { student_name: 'Newly Assigned' },
+    },
+    {
+      id: 'enr-2', status: 'pending', subject: 'Arabic', level: 'A-Level', rate_pence: 4500,
+      tutor_id: 'tut-1', tutors: { name: 'Suleiman' }, students: { student_name: 'Still Waiting' },
+    },
+  ];
+
+  async function openAddLesson(page, overrides = {}) {
     await stubBackend(page, {
       'resource=my-tutor-bookings': { recentBookings: [] },
-      'resource=students': [
-        { id: 'stu-77', student_name: 'Newly Assigned', assigned_tutor: 'Suleiman', bookings: [] },
-      ],
-      'resource=lessons': (request) => {
-        posted = request.postDataJSON();
-        return { created: 1 };
-      },
+      'api/enrolments': ENROLMENTS,
+      ...overrides,
     });
     await signIn(page, {
       role: 'tutor', fullName: 'Suleiman', tutorName: 'Suleiman', next: '/tutor/schedule',
     });
     await expectPortalReady(page, 'Schedule');
-
     await page.getByRole('button', { name: /add lesson/i }).first().click();
-    const modal = page.getByRole('dialog', { name: 'Add lesson' });
-    await expect(modal.getByRole('option', { name: 'Newly Assigned' })).toBeAttached();
-    await modal.getByPlaceholder('e.g. Mathematics').fill('Mathematics');
+    return page.getByRole('dialog', { name: 'Add lesson' });
+  }
+
+  test('adding a lesson books it into the chosen enrolment', async ({ page }) => {
+    let posted = null;
+    const modal = await openAddLesson(page, {
+      'resource=lessons': (request) => {
+        posted = request.postDataJSON();
+        return { created: 4, skipped: 0 };
+      },
+    });
+    // Only active enrolments can take lessons.
+    await expect(modal.getByRole('option', { name: 'Newly Assigned — History (GCSE)' })).toBeAttached();
+    await expect(modal.getByRole('option', { name: /Still Waiting/ })).toHaveCount(0);
+    // The price shown is the enrolment's agreed rate, not a list price.
+    await expect(modal.getByRole('option', { name: 'GCSE lesson — £42' })).toBeAttached();
+
+    await modal.getByLabel('Repeat weekly for').selectOption('4');
 
     // Stand in for Cal.com's postMessage out of the sandboxed iframe — the
     // only way a time reaches the modal.
@@ -127,27 +145,21 @@ test.describe('Tutor portal', () => {
     await expect(modal.getByText(/pick a different time/)).toBeVisible();
 
     await modal.getByRole('button', { name: 'Add to calendar' }).click();
-    await expect(modal.getByText(/lesson\(s\) added/)).toBeVisible();
-    expect(posted).toMatchObject({ studentId: 'stu-77', studentName: 'Newly Assigned' });
+    await expect(modal.getByText(/4 lesson\(s\) added/)).toBeVisible();
+    expect(posted).toEqual({ enrolmentId: 'enr-1', startTime: '2030-01-15T10:00:00.000Z', recurringWeeks: 4 });
+  });
+
+  test('a tutor whose only family is still being arranged is told why they cannot book', async ({ page }) => {
+    const modal = await openAddLesson(page, { 'api/enrolments': [ENROLMENTS[1]] });
+    await expect(modal.getByText(/Still Waiting — Arabic \(A-Level\) — waiting for admin/)).toBeVisible();
+    await expect(modal.getByRole('button', { name: 'Add to calendar' })).toBeDisabled();
   });
 
   // SCRUM-XX42a, tutor side. Adding a second attendee came back as "you
   // already have a lesson at that time" — the overlap constraint doing its
   // job against a product that needs a session entity instead.
   test('a group session is not offered when adding a lesson', async ({ page }) => {
-    await stubBackend(page, {
-      'resource=my-tutor-bookings': { recentBookings: [] },
-      'resource=students': [
-        { id: 'stu-77', student_name: 'Newly Assigned', assigned_tutor: 'Suleiman', bookings: [] },
-      ],
-    });
-    await signIn(page, {
-      role: 'tutor', fullName: 'Suleiman', tutorName: 'Suleiman', next: '/tutor/schedule',
-    });
-    await expectPortalReady(page, 'Schedule');
-
-    await page.getByRole('button', { name: /add lesson/i }).first().click();
-    const modal = page.getByRole('dialog', { name: 'Add lesson' });
+    const modal = await openAddLesson(page);
     await expect(modal.getByRole('option', { name: /group session/i })).toHaveCount(0);
     await expect(modal.getByRole('option', { name: /Free trial/ })).toBeAttached();
   });

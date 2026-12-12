@@ -12,13 +12,20 @@ import { currentSession, currentProfile } from '@/lib/supabase';
 // attendee impossible, so what this created was a 1:1 lesson at £20. A tutor
 // hit it sooner than a family would — their own next attendee booking came
 // back as "you already have a lesson at that time".
-const TYPES = [
-  { value: 'gcse', label: 'GCSE 1:1 — £40' },
-  { value: 'alevel', label: 'A-Level 1:1 — £45' },
-  { value: 'trial', label: 'Free trial — £0' },
-];
-
+// The paid lesson's type and price come from the enrolment (its level and
+// agreed rate) on the server; the tutor only chooses between a normal
+// lesson and the family's free trial.
 const FREE_TYPES = new Set(['trial']);
+
+function pounds(pence) {
+  if (pence == null) return '';
+  return `£${(pence / 100).toFixed(pence % 100 ? 2 : 0)}`;
+}
+
+function enrolmentLabel(e) {
+  const who = e.students?.student_name || 'Student';
+  return `${who} — ${e.subject} (${e.level})`;
+}
 
 // Cal.com's embedded booking page posts a window message once a visitor
 // finishes scheduling. Same best-effort parser the student booking modal
@@ -37,49 +44,25 @@ function calParseBookingSuccess(eventData) {
 }
 
 /**
- * The tutor portal's "+ Add lesson" modal, restored from the legacy
- * #tp-add-lesson-modal (module 13): student + subject + type, then the
- * tutor's OWN real Cal.com availability in a sandboxed iframe — previously
- * a raw datetime-local the tutor could set to anything, with no check
- * against their own schedule — then confirm → POST /api/lifecycle.
+ * The tutor portal's "+ Add lesson" modal: pick one of your enrolments, then
+ * a time from your own Cal.com availability in a sandboxed iframe, then
+ * confirm → POST /api/lifecycle?resource=lessons.
  *
- * Students come from two places, and it has to be both: the roster of
- * families admin has assigned to this tutor, and anyone already in the
- * tutor's bookings. Deriving the list from bookings alone — as this modal
- * originally did — created a deadlock: a newly assigned student appeared on
- * "My students" but could never be given their first lesson, because they
- * had no booking yet and so were never offered in the select.
+ * A lesson belongs to an enrolment — a family, a subject and level, a tutor
+ * and an agreed rate that admin set up. The backend has required an
+ * enrolmentId since enrolments were introduced, and this modal used to send
+ * a student and a free-text subject instead, so every lesson added here
+ * failed. Choosing the enrolment also settles the subject and the price:
+ * there is nothing left for the tutor to type or get wrong.
  *
- * Both sources must carry the student's *id*, not just their name. The
- * backend requires `studentId` from a tutor caller (api/lifecycle.js) —
- * only a family booking for themselves may omit it, because there the
- * record is resolved from their own verified email. A name-only submission
- * failed with "studentId required" for exactly the roster students the
- * fix above made bookable.
+ * Only active enrolments are bookable. A family assigned to this tutor whose
+ * enrolment admin hasn't activated yet is listed as such, so the tutor
+ * knows why they can't book rather than seeing an empty list.
  */
-export default function AddLessonModal({ open, onClose, bookings = [], onAdded }) {
-  const [roster, setRoster] = useState([]);
-
-  // Assigned families first (that is the deliberate act), then anyone else
-  // this tutor has taught. Keyed by name because that is the only key the
-  // two sources always share; the id is filled in from whichever source
-  // has one, so a student known from both is still a single option.
-  const students = (() => {
-    const byName = new Map();
-    const add = (id, name) => {
-      if (!name) return;
-      const existing = byName.get(name);
-      if (existing) { if (!existing.id && id) existing.id = id; return; }
-      byName.set(name, { id: id || '', name });
-    };
-    roster.forEach((st) => add(st.id, st.name));
-    bookings.forEach((b) => add(b.studentId, b.studentName));
-    return [...byName.values()];
-  })();
-
-  const [studentName, setStudentName] = useState('');
-  const [subject, setSubject] = useState('');
-  const [type, setType] = useState('gcse');
+export default function AddLessonModal({ open, onClose, onAdded }) {
+  const [enrolments, setEnrolments] = useState({ status: 'loading', list: [], message: '' });
+  const [enrolmentId, setEnrolmentId] = useState('');
+  const [type, setType] = useState('lesson');
   const [weeks, setWeeks] = useState(1);
   const [tutorName, setTutorName] = useState('');
   const [embed, setEmbed] = useState({ status: 'loading', url: '', message: '' });
@@ -89,9 +72,14 @@ export default function AddLessonModal({ open, onClose, bookings = [], onAdded }
   const [done, setDone] = useState('');
 
   const isFree = FREE_TYPES.has(type);
+  const active = enrolments.list.filter((e) => e.status === 'active');
+  const waiting = enrolments.list.filter((e) => e.status !== 'active');
+  const enrolment = active.find((e) => e.id === enrolmentId) || null;
+  // Cal.com has separate event types for a trial and a paid lesson.
+  const calType = isFree ? 'trial' : (enrolment?.level === 'A-Level' ? 'alevel' : 'gcse');
 
-  // Reset for each opening, pre-fill the subject from existing bookings as
-  // legacy did, and resolve the tutor's own name — profiles.tutor_name is
+  // Reset for each opening, load this tutor's enrolments, and resolve the
+  // tutor's own name — profiles.tutor_name is
   // the display name Cal.com knows them by, full_name the fallback. Body
   // scroll is locked while the modal is up.
   useEffect(() => {
@@ -102,40 +90,31 @@ export default function AddLessonModal({ open, onClose, bookings = [], onAdded }
     setBusy(false);
     setStartTime(null);
     setWeeks(1);
-    setRoster([]);
-    const subjects = [...new Set(bookings.map((b) => b.subject).filter(Boolean))];
-    setSubject((s) => s || subjects[0] || '');
+    setType('lesson');
+    setEnrolments({ status: 'loading', list: [], message: '' });
     setTutorName('');
     currentSession()
       .then((session) => currentProfile(session))
-      .then(async (profile) => {
-        const me = profile?.tutor_name || profile?.full_name || '';
-        if (alive) setTutorName(me);
-        if (!me) return;
-        // Same source and same filter as the "My students" page, so the two
-        // screens can never disagree about who this tutor teaches.
-        const all = await api('/api/analytics?resource=students').catch(() => []);
-        if (!alive) return;
-        setRoster(
-          (Array.isArray(all) ? all : [])
-            .filter((st) => st.assigned_tutor === me
-                         || (st.bookings || []).some((b) => b.tutor_name === me))
-            .map((st) => ({ id: st.id, name: st.student_name }))
-            .filter((st) => st.name),
-        );
+      .then((profile) => {
+        if (alive) setTutorName(profile?.tutor_name || profile?.full_name || '');
       })
       .catch(() => {});
+    api('/api/enrolments')
+      .then((rows) => {
+        if (!alive) return;
+        const list = (Array.isArray(rows) ? rows : []).filter((e) => e.status !== 'ended');
+        setEnrolments({ status: 'ready', list, message: '' });
+        const firstActive = list.find((e) => e.status === 'active');
+        setEnrolmentId((id) => (list.some((e) => e.id === id && e.status === 'active') ? id : firstActive?.id || ''));
+      })
+      .catch((e) => {
+        if (!alive) return;
+        setEnrolments({ status: 'error', list: [], message: e.message || "We couldn't load your students." });
+      });
     document.body.style.overflow = 'hidden';
     return () => { alive = false; document.body.style.overflow = ''; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
-
-  useEffect(() => {
-    if (!students.some((st) => st.name === studentName)) {
-      setStudentName(students[0]?.name || '');
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [students.map((st) => st.name).join('|')]);
 
   // Load the tutor's real availability whenever type changes or the name
   // resolves. A trial and a paid lesson are different Cal.com event types,
@@ -146,7 +125,7 @@ export default function AddLessonModal({ open, onClose, bookings = [], onAdded }
     let alive = true;
     setStartTime(null);
     setEmbed({ status: 'loading', url: '', message: 'Loading your availability…' });
-    api(`/api/bookings?action=scheduling-link&tutorName=${encodeURIComponent(tutorName)}&lessonType=${encodeURIComponent(type)}`)
+    api(`/api/bookings?action=scheduling-link&tutorName=${encodeURIComponent(tutorName)}&lessonType=${encodeURIComponent(calType)}`)
       .then((data) => {
         if (!alive) return;
         // ?embed=true renders Cal.com's iframe-friendly layout (no site
@@ -162,7 +141,7 @@ export default function AddLessonModal({ open, onClose, bookings = [], onAdded }
         });
       });
     return () => { alive = false; };
-  }, [open, done, type, tutorName]);
+  }, [open, done, calType, tutorName]);
 
   // Listen for Cal.com's bookingSuccessful postMessage while open — this is
   // how the chosen slot gets back out of the sandboxed iframe.
@@ -180,15 +159,7 @@ export default function AddLessonModal({ open, onClose, bookings = [], onAdded }
 
   async function submit() {
     setError('');
-    if (!studentName) { setError('Please select a student'); return; }
-    const student = students.find((st) => st.name === studentName);
-    if (!student?.id) {
-      // Better than letting the backend answer "studentId required", which
-      // tells the tutor nothing they can act on.
-      setError("We couldn't identify that student's record. Please refresh and try again, or email hello@seedsinstitute.co.uk.");
-      return;
-    }
-    if (!subject.trim()) { setError('Please enter a subject'); return; }
+    if (!enrolment) { setError('Please choose a student'); return; }
     if (!startTime) { setError('Please pick a time in the calendar above'); return; }
     setBusy(true);
     try {
@@ -197,17 +168,15 @@ export default function AddLessonModal({ open, onClose, bookings = [], onAdded }
       const data = await api('/api/lifecycle?resource=lessons', {
         method: 'POST',
         body: {
-          studentId: student.id,
-          studentName,
-          tutorName,
-          subject: subject.trim(),
-          lessonType: type,
+          enrolmentId: enrolment.id,
+          ...(isFree ? { lessonType: 'trial' } : {}),
           startTime: new Date(startTime).toISOString(),
           recurringWeeks: isFree ? 1 : weeks,
         },
       });
       const payMsg = isFree ? ' Free lesson.' : " It'll be included in the family's next billing cycle.";
-      setDone(`✓ ${data?.created || (isFree ? 1 : weeks)} lesson(s) added.${payMsg}`);
+      const skipped = data?.skipped ? ` ${data.skipped} clashed with another lesson and ${data.skipped === 1 ? 'was' : 'were'} skipped.` : '';
+      setDone(`✓ ${data?.created ?? (isFree ? 1 : weeks)} lesson(s) added.${skipped}${payMsg}`);
       onAdded?.();
     } catch (e) {
       setError(e.message);
@@ -248,26 +217,31 @@ export default function AddLessonModal({ open, onClose, bookings = [], onAdded }
             {error ? <div className="tx-error">{error}</div> : null}
 
             <span className="tx-label">Student</span>
-            {students.length === 0 ? (
+            {enrolments.status === 'loading' ? (
+              <div className="tx-note" style={{ margin: '0 0 4px' }}>Loading your students…</div>
+            ) : enrolments.status === 'error' ? (
+              <div className="tx-error">{enrolments.message}</div>
+            ) : active.length === 0 ? (
               <div className="tx-note" style={{ margin: '0 0 4px' }}>
-                No students yet — they appear here as soon as admin assigns a family to you.
+                {waiting.length
+                  ? `${waiting.map(enrolmentLabel).join(', ')} — waiting for admin to confirm the arrangement. You can add lessons once it's active.`
+                  : 'No students yet — they appear here as soon as admin places a family with you.'}
               </div>
             ) : (
-              <select className="tx-input" value={studentName} onChange={(e) => setStudentName(e.target.value)}>
-                {students.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
+              <select
+                className="tx-input" aria-label="Student"
+                value={enrolmentId} onChange={(e) => setEnrolmentId(e.target.value)}
+              >
+                {active.map((e) => <option key={e.id} value={e.id}>{enrolmentLabel(e)}</option>)}
               </select>
             )}
 
-            <span className="tx-label">Subject</span>
-            <input
-              className="tx-input" type="text" value={subject}
-              placeholder="e.g. Mathematics"
-              onChange={(e) => setSubject(e.target.value)}
-            />
-
             <span className="tx-label">Lesson type</span>
-            <select className="tx-input" value={type} onChange={(e) => setType(e.target.value)}>
-              {TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+            <select className="tx-input" aria-label="Lesson type" value={type} onChange={(e) => setType(e.target.value)}>
+              <option value="lesson">
+                {enrolment ? `${enrolment.level} lesson — ${pounds(enrolment.rate_pence)}` : 'Lesson'}
+              </option>
+              <option value="trial">Free trial — £0</option>
             </select>
 
             {/* Paid lessons only — repeating a free trial weekly makes no
@@ -276,7 +250,7 @@ export default function AddLessonModal({ open, onClose, bookings = [], onAdded }
             {!isFree && (
               <>
                 <span className="tx-label">Repeat weekly for</span>
-                <select className="tx-input" value={weeks} onChange={(e) => setWeeks(Number(e.target.value))}>
+                <select className="tx-input" aria-label="Repeat weekly for" value={weeks} onChange={(e) => setWeeks(Number(e.target.value))}>
                   {[1, 4, 8, 12].map((w) => (
                     <option key={w} value={w}>{w === 1 ? 'Just this once' : `${w} weeks`}</option>
                   ))}
@@ -317,7 +291,7 @@ export default function AddLessonModal({ open, onClose, bookings = [], onAdded }
                 : '💳 No payment is taken now — this lesson is included in the family\'s next billing cycle.'}
             </div>
 
-            <button type="button" className="tx-enter" disabled={busy || students.length === 0} onClick={submit}>
+            <button type="button" className="tx-enter" disabled={busy || !enrolment} onClick={submit}>
               {busy ? 'Adding…' : 'Add to calendar'}
             </button>
           </>

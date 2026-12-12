@@ -167,12 +167,19 @@ test.describe('Student portal', () => {
 // What they deliberately do NOT cover: a trial the student no-showed still
 // burns the trial. That one is not visible from here — my-bookings doesn't
 // return delivery_status — and is backend work.
+const ACTIVE_ENROLMENT = {
+  id: 'enr-1', status: 'active', subject: 'History', level: 'GCSE', rate_pence: 4000,
+  tutor_id: 'tut-1', tutors: { name: 'Suleiman' },
+};
+
 test.describe('Free-lesson eligibility', () => {
-  async function openBookingModal(page, recentBookings) {
+  async function openBookingModal(page, recentBookings, { enrolments = [ACTIVE_ENROLMENT], extra = {} } = {}) {
     await stubBackend(page, {
       'resource=my-bookings': { recentBookings },
       'resource=billing-history': { batches: [] },
       'action=scheduling-link': { url: 'https://cal.example/never-loaded' },
+      'api/enrolments': enrolments,
+      ...extra,
     });
     await signIn(page, { role: 'student', fullName: 'Ibrahim Khan', next: '/student/calendar' });
     await expectPortalReady(page, 'Calendar');
@@ -209,9 +216,9 @@ test.describe('Free-lesson eligibility', () => {
       startTime: LAST_WEEK, status: 'completed',
     }]);
     await expect(modal.getByRole('option', { name: /group session/i })).toHaveCount(0);
-    // The lessons that can actually be created are still there.
-    await expect(modal.getByRole('option', { name: /GCSE 1:1/ })).toBeAttached();
-    await expect(modal.getByRole('option', { name: /A-Level 1:1/ })).toBeAttached();
+    // The lesson that can actually be created is still there, at the
+    // enrolment's own rate.
+    await expect(modal.getByRole('option', { name: 'GCSE lesson — £40' })).toBeAttached();
   });
 
   test('a cancelled trial does not burn the free trial', async ({ page }) => {
@@ -220,5 +227,60 @@ test.describe('Free-lesson eligibility', () => {
       { id: 't1', lessonType: 'trial', tutorName: 'Suleiman', startTime: LAST_WEEK, status: 'cancelled' },
     ]);
     await expect(modal.getByRole('option', { name: /free trial lesson/i })).toBeAttached();
+  });
+});
+
+// The family books into one of its enrolments. This modal used to post a
+// tutor name and free-text subject with no enrolment, and the backend
+// refused every lesson booked from it.
+test.describe('Booking a lesson', () => {
+  const PAST_CONSULT = [{
+    id: 'c1', lessonType: 'consultation', tutorName: 'Suleiman', startTime: LAST_WEEK, status: 'completed',
+  }];
+
+  async function open(page, { enrolments, onPost } = {}) {
+    await stubBackend(page, {
+      'resource=my-bookings': { recentBookings: PAST_CONSULT },
+      'resource=billing-history': { batches: [] },
+      'action=scheduling-link': { url: 'https://cal.example/never-loaded' },
+      'api/enrolments': enrolments,
+      ...(onPost ? { 'resource=lessons': (request) => { onPost(request.postDataJSON()); return { created: 1 }; } } : {}),
+    });
+    await signIn(page, { role: 'student', fullName: 'Ibrahim Khan', next: '/student/calendar' });
+    await expectPortalReady(page, 'Calendar');
+    await page.getByRole('button', { name: '+ Book lesson' }).click();
+    return page.getByRole('dialog', { name: 'Book a lesson' });
+  }
+
+  test('a paid lesson is booked into the chosen enrolment', async ({ page }) => {
+    let posted = null;
+    const modal = await open(page, {
+      enrolments: [
+        ACTIVE_ENROLMENT,
+        { ...ACTIVE_ENROLMENT, id: 'enr-2', subject: 'Arabic', level: 'A-Level', rate_pence: 4500 },
+      ],
+      onPost: (body) => { posted = body; },
+    });
+    await modal.getByLabel('Subject').selectOption({ label: 'Arabic (A-Level) with Suleiman' });
+    await modal.getByLabel('Lesson type').selectOption({ label: 'A-Level lesson — £45' });
+    await page.evaluate(() => {
+      window.postMessage(
+        { type: 'bookingSuccessful', data: { booking: { startTime: '2030-01-15T10:00:00.000Z' } } },
+        '*',
+      );
+    });
+    await expect(modal.getByText(/pick a different time/)).toBeVisible();
+    await modal.getByRole('button', { name: 'Book lesson →' }).click();
+    await expect(modal.getByText(/Lesson booked/)).toBeVisible();
+    expect(posted).toEqual({ enrolmentId: 'enr-2', startTime: '2030-01-15T10:00:00.000Z', recurringWeeks: 1 });
+  });
+
+  test('a family whose subject is still being arranged is told so and cannot book', async ({ page }) => {
+    const modal = await open(page, {
+      enrolments: [{ id: 'enr-3', status: 'pending', subject: 'Chemistry', level: 'GCSE', rate_pence: 4000, tutor_id: null, tutors: null }],
+    });
+    await expect(modal.getByText(/arranging Chemistry \(GCSE\)/)).toBeVisible();
+    // Nothing to book into, so no calendar and no way to submit.
+    await expect(modal.getByRole('button', { name: /Book lesson|Request this time/ })).toHaveCount(0);
   });
 });
